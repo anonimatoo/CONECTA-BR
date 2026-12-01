@@ -7,6 +7,7 @@
 | Matrix Rust SDK e Rust Crypto WASM | Apache-2.0 |
 | Lucide React | ISC |
 | FastAPI, Uvicorn, SQLAlchemy, Stripe Python e PyOTP | MIT ou BSD-3-Clause conforme o pacote (Uvicorn usa BSD-3-Clause) |
+| Alembic | MIT |
 | HTTPX | BSD-3-Clause |
 | cryptography | Apache-2.0 ou BSD-3-Clause |
 | Psycopg 3 | LGPL-3.0 |

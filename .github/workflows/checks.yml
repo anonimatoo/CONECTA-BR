@@ -5,7 +5,7 @@ permissions:
 
 jobs:
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -26,7 +26,7 @@ jobs:
           if-no-files-found: error
 
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
@@ -41,7 +41,7 @@ jobs:
       - run: pip-audit -r requirements.txt --progress-spinner off
 
   segredos:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
         with:
@@ -57,10 +57,11 @@ jobs:
           cd "$RUNNER_TEMP"
           grep ' gitleaks_8.30.0_linux_x64.tar.gz$' gitleaks_8.30.0_checksums.txt | sha256sum --check
           tar -xzf gitleaks_8.30.0_linux_x64.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner "$GITHUB_WORKSPACE"
 
   docker-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
@@ -76,6 +77,9 @@ jobs:
           docker compose config --quiet
           CONECTA_DOMAIN=chat.example.org docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
           docker compose build app
+          docker compose up --wait -d database
+          docker compose run --no-deps --rm app python migrate_db.py
+          docker compose run --no-deps --rm app alembic check
           docker compose up -d
           curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/health
           docker compose up --wait --wait-timeout 120 matrix
@@ -98,3 +102,21 @@ jobs:
         if: always()
         run: |
           if test -f .env; then docker compose down --volumes; fi
+
+  windows-scripts:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validar sintaxe dos scripts PowerShell
+        shell: pwsh
+        run: |
+          $failed = $false
+          Get-ChildItem scripts -Filter '*.ps1' | ForEach-Object {
+            $parseErrors = $null
+            $tokens = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $_.FullName, [ref]$tokens, [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors) { $parseErrors | Out-String | Write-Host; $failed = $true }
+          }
+          if ($failed) { exit 1 }

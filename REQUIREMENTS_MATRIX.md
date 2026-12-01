@@ -10,7 +10,7 @@ Referência ao número da seção do prompt mestre. O status de cada linha se ap
 | 3, 34 | Arte oficial, máscara PWA e favicon a partir do original | Pendente | Script de conversão pronto, arquivo oficial indisponível |
 | 3, 35 | Telas de manutenção e atualização | Parcialmente implementada | Aviso de atualização PWA, tela de manutenção pendente |
 | 4–5 | React, TypeScript, Vite, FastAPI, SQLAlchemy, PostgreSQL, Synapse, Matrix Rust e Stripe SDK | Implementada e testada | Stripe SDK verificado localmente, integração externa abaixo |
-| 4, 36–37 | Alembic, Valkey, libs auxiliares, fila persistente e otimizações completas | Pendente | Sem fila distribuída, controle completo de migração ou componentes acessórios |
+| 4, 36–37 | Valkey, libs auxiliares, fila persistente e otimizações completas | Pendente | Sem fila distribuída ou componentes acessórios |
 | 6, 16 | Catálogo Basic/Premium/Elite em BRL, limites de grupos e cotas | Parcialmente implementada | Preços fixos e limites no servidor. Benefícios e ciclo de mudanças ainda incompletos |
 | 7–9 | Chaves sandbox/live cifradas, acesso do proprietário e confirmação TOTP | Implementada e testada | Pytest verifica persistência cifrada, ausência das chaves no GET e replay |
 | 7–9 | Identificar conta Stripe, Pix, ativar e diagnosticar, rotação externa | Dependente de credenciais externas | Implementação usa SDK oficial. Teste Stripe exige conta elegível e credenciais |
@@ -47,7 +47,7 @@ Referência ao número da seção do prompt mestre. O status de cada linha se ap
 | 33 | Avisos de convite e notificações discretas | Parcialmente implementada | Lista de convites na interface. Push e preferências pendentes |
 | 34–35 | PWA, service worker, atualização | Parcialmente implementada | Build produz manifesto e service worker. Instalação e atualização entre versões não verificadas |
 | 36 | Desempenho, virtualização, paginação, limites e limpeza | Parcialmente implementada | Carregamento Matrix sob demanda e cota de anexos. Sem teste de carga |
-| 37–39 | Esquema e configuração | Parcialmente implementada | Tabelas relacionais, volumes e .env.example. Sem migrações versionadas completas |
+| 37–39 | Esquema e configuração | Parcialmente implementada | Tabelas relacionais, volumes e .env.example. Revisão inicial Alembic e compatibilidade com o esquema legado |
 | 40 | Windows 11, instalação, operação, diagnóstico, backup e recuperação | Implementada e não testada | Scripts PowerShell presentes. Windows e restauração não executados |
 | 40–41 | Build em etapas, Compose e TLS | Parcialmente implementada | O runtime pré-compilado iniciou e serviu HTML. TLS depende de domínio e validação |
 | 40–41 | Build integral em uma execução Docker neste ambiente | Bloqueada por infraestrutura | Driver VFS esgotou o espaço durante o build |

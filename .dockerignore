@@ -28,3 +28,8 @@
 **/.env
 **/.env.*
 **/*.dump
+!backend/alembic.ini
+!backend/migrate_db.py
+!backend/migrations/
+!backend/migrations/**
+backend/migrations/**/__pycache__

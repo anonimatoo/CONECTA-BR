@@ -6,10 +6,16 @@ Aplicação web em desenvolvimento para assinantes com chat Matrix cifrado, grup
 
 ## Iniciar localmente
 
+Clone a branch de integração durante a revisão do [PR #1](https://github.com/anonimatoo/CONECTA-BR/pull/1).
+
+```powershell
+git clone --branch integracao-conecta-br https://github.com/anonimatoo/CONECTA-BR.git
+```
+
 Requisitos. Python 3.12, Docker e Compose v2. No Windows 11, Docker Desktop com WSL 2 e Python. Use o nome de projeto Compose já utilizado caso esteja atualizando uma instância existente.
 
 ```sh
-python3 scripts/setup.py && docker compose up --build -d
+python3 scripts/setup.py && docker compose up --wait -d database && docker compose build app && docker compose run --no-deps --rm app python migrate_db.py && docker compose up --no-build -d
 ```
 
 Abra **http://localhost:3000**. A verificação HTTP está em **http://localhost:3000/api/health**. A PWA depende de navegador compatível e origem local ou HTTPS. O Postgres e o Synapse permanecem na rede interna do Compose.
@@ -30,9 +36,13 @@ Se a rede exigir uma CA confiável, passe-a como segredo do BuildKit. Exemplo pa
 docker build --build-arg WEB_STAGE=prebuilt --secret id=build_ca,src=/caminho/ca.pem -t conecta-br-app . && docker compose up --no-build -d
 ```
 
+### Migrações
+
+Em instalações existentes, faça backup primeiro e inicie o PostgreSQL. Execute `docker compose run --no-deps --rm app python migrate_db.py` com a imagem atualizada. A revisão `0001` cria o esquema inicial em banco vazio. Em banco legado, o utilitário verifica a equivalência do esquema antes de marcar a revisão. Confira com `docker compose run --no-deps --rm app alembic check`.
+
 ### Proprietário, logo e Stripe
 
-1. Crie uma conta normal e valide seu autenticador.
+1. Abra o endereço local, crie uma conta e escaneie o QR Code com o Google Authenticator ou outro app TOTP. Confirme o código de seis dígitos.
 2. Execute `docker compose exec app python manage_owner.py seu_usuario`. O comando precisa de acesso operacional ao Docker e requer conta com TOTP confirmado.
 3. Entre em **Administração → Stripe Pix**. Siga [STRIPE_SETUP.md](STRIPE_SETUP.md) para a configuração e validação.
 4. Importe o logotipo oficial com `python scripts/logotipo.py /caminho/para/logo.png` após instalar Pillow. O original fica em `assets/`. O script gera WebP, ICO, PNG de 192 e 512 px e a variante maskable. Recompile para publicar a arte. A versão atual usa a identidade provisória enquanto o arquivo oficial está indisponível.

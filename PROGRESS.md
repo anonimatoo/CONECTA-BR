@@ -12,4 +12,8 @@
 
 O desenvolvimento continua aberto. O [relatório de testes](TEST_REPORT.md) registra apenas execuções observadas. A [matriz de requisitos](REQUIREMENTS_MATRIX.md) detalha a cobertura e as lacunas. Os riscos de implantação constam no [relatório de segurança](SECURITY_REPORT.md).
 
-Pendências principais. Arquivo oficial do logo, validação com Stripe sandbox, Pix Automático conforme elegibilidade, verificação e recuperação de dispositivos, permissões e administração completas de grupos, tratamento de estornos e conciliação, administração completa, privacidade e LGPD, políticas de expurgo, migração versionada, instalação Windows e validação de restauração.
+Pendências principais. Arquivo oficial do logo, validação com Stripe sandbox, Pix Automático conforme elegibilidade, verificação e recuperação de dispositivos, permissões e administração completas de grupos, tratamento de estornos e conciliação, administração completa, privacidade e LGPD, políticas de expurgo, instalação Windows e validação de restauração.
+
+## Integração ao GitHub
+
+O histórico foi enviado à branch `integracao-conecta-br` e está em revisão no [PR #1](https://github.com/anonimatoo/CONECTA-BR/pull/1). A branch `main` recebeu apenas o commit inicial vazio. A revisão Alembic `0001` e a adoção verificada do esquema legado estão disponíveis. As verificações do PR cobrem Docker integral, Chromium, auditoria de dependências, detecção de segredos, validação de migrações e sintaxe PowerShell.
