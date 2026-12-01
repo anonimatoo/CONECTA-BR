@@ -1,0 +1,12 @@
+fastapi==0.165.0
+uvicorn==0.40.0
+sqlalchemy==2.0.45
+psycopg[binary]==3.3.2
+httpx==0.28.1
+stripe==14.1.0
+cryptography==50.0.2
+argon2-cffi==25.1.0
+pyotp==2.9.0
+qrcode[pil]==8.2
+email-validator==2.3.0
+alembic==1.18.4
