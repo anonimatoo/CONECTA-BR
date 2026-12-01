@@ -1,5 +1,8 @@
 name: Verificações
 on: [push, pull_request]
+permissions:
+  contents: read
+
 jobs:
   frontend:
     runs-on: ubuntu-latest
@@ -15,6 +18,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-pwa
+          path: frontend/dist
+          if-no-files-found: error
+
   backend:
     runs-on: ubuntu-latest
     defaults:
@@ -25,5 +35,66 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt ruff==0.15.2 pip-audit==2.10.0
+      - run: ruff check --select E9,F63,F7,F82 .
       - run: python -m pytest -q
+      - run: pip-audit -r requirements.txt --progress-spinner off
+
+  segredos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Auditar histórico com Gitleaks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release download v8.30.0 --repo gitleaks/gitleaks \
+            --pattern 'gitleaks_8.30.0_linux_x64.tar.gz' --pattern 'gitleaks_8.30.0_checksums.txt' \
+            --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          grep ' gitleaks_8.30.0_linux_x64.tar.gz$' gitleaks_8.30.0_checksums.txt | sha256sum --check
+          tar -xzf gitleaks_8.30.0_linux_x64.tar.gz gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --no-banner "$GITHUB_WORKSPACE"
+
+  docker-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validar configuração e compilar imagem integral
+        run: |
+          python scripts/setup.py
+          docker compose config --quiet
+          CONECTA_DOMAIN=chat.example.org docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+          docker compose build app
+          docker compose up -d
+          curl --fail --retry 30 --retry-delay 2 --retry-all-errors http://localhost:3000/api/health
+          docker compose up --wait --wait-timeout 120 matrix
+      - name: Testar com Chromium, PostgreSQL e Synapse
+        env:
+          CONECTA_E2E_DATABASE: descartavel
+          CONECTA_E2E_EXTENDED: '1'
+          CONECTA_E2E_OWNER: '1'
+        run: |
+          npm install --prefix "$RUNNER_TEMP/conecta" --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/conecta/node_modules/.bin/playwright" install --with-deps chromium
+          PLAYWRIGHT_MODULE="$RUNNER_TEMP/conecta/node_modules/playwright" node scripts/e2e.cjs
+      - name: Validar backup e restauração PostgreSQL
+        run: |
+          docker compose exec -T database pg_dump -U conecta -Fc conecta > "$RUNNER_TEMP/conecta.dump"
+          docker compose exec -T database createdb -U conecta restaura_ci
+          docker compose exec -T database pg_restore -U conecta --exit-on-error -d restaura_ci < "$RUNNER_TEMP/conecta.dump"
+          docker compose exec -T database psql -U conecta -d restaura_ci -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM accounts'
+      - name: Encerrar ambiente descartável
+        if: always()
+        run: |
+          if test -f .env; then docker compose down --volumes; fi
