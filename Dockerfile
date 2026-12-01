@@ -1,11 +1,10 @@
 # syntax=docker/dockerfile:1
 ARG WEB_STAGE=frontend
 FROM node:24-alpine AS frontend
-WORKDIR /frontend
-RUN --mount=type=bind,source=frontend,target=/source --mount=type=secret,id=build_ca \
+RUN --mount=type=bind,source=frontend,target=/source --mount=type=tmpfs,target=/frontend --mount=type=tmpfs,target=/tmp --mount=type=secret,id=build_ca \
     if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi; \
-    cp -r /source/. /frontend/ && npm ci --no-audit --no-fund --cache /tmp/npm && \
-    npm run build && mv dist /web && rm -rf /frontend/* /tmp/npm
+    cp -r /source/. /frontend/ && cd /frontend && npm ci --no-audit --no-fund --cache /tmp/npm && \
+    npm run build && mv dist /web
 FROM scratch AS prebuilt
 COPY frontend/dist/ /web/
 FROM ${WEB_STAGE} AS web

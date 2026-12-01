@@ -19,3 +19,12 @@
 !backend/attachments.py
 !backend/manage_owner.py
 !backend/requirements.txt
+**/node_modules
+**/.npm
+**/.cache
+**/__pycache__
+**/.pytest_cache
+**/.git
+**/.env
+**/.env.*
+**/*.dump

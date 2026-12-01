@@ -4,6 +4,7 @@ const {execFileSync} = require('node:child_process')
 const assert = require('node:assert/strict')
 const root = require('node:path').resolve(__dirname, '..')
 const origin = process.env.CONECTA_E2E_ORIGIN || 'http://localhost:3000'
+const database = process.env.CONECTA_E2E_DATABASE_NAME || 'conecta'
 const prefix = 'qa' + Date.now().toString(36)
 const phrase = 'mensagem privada ' + prefix
 
@@ -34,11 +35,14 @@ async function create(browser, suffix) {
   await page.getByLabel('Confirmar senha').fill('Conta-testada-senha-longa')
   await page.getByRole('checkbox').check()
   await page.getByRole('button',{name:'Criar conta',exact:true}).click()
-  const secret = await page.locator('.enroll code').innerText()
+  const secret = await page.locator('.enroll code').innerText({timeout:15000}).catch(async error=>{
+    const alert=await page.getByRole('alert').allTextContents()
+    throw new Error(alert.join(' ') || error.message)
+  })
   await page.getByLabel('Código do autenticador').fill(totp(secret))
   await page.getByRole('button',{name:'Verificar código'}).click()
   await page.getByRole('heading',{name:'Olá, '+suffix+'.'}).waitFor()
-  execFileSync('docker',['compose','exec','-T','database','psql','-U','conecta','-d','conecta','-v','ON_ERROR_STOP=1','-c',
+  execFileSync('docker',['compose','exec','-T','database','psql','-U','conecta','-d',database,'-v','ON_ERROR_STOP=1','-c',
     "UPDATE accounts SET plan='BASIC', paid_until=EXTRACT(EPOCH FROM NOW())::int+3600 WHERE username='"+username+"'"],{cwd:root})
   await page.getByRole('button',{name:'Minha assinatura',exact:true}).click()
   await page.getByRole('button',{name:'Atualizar status'}).click()
@@ -63,7 +67,7 @@ async function extended(alpha, beta) {
 
   const directDenied = await alpha.page.request.post(origin+'/api/groups',{headers:{origin},data:{name:'Limite Basic'}})
   assert.equal(directDenied.status(),403)
-  execFileSync('docker',['compose','exec','-T','database','psql','-U','conecta','-d','conecta','-v','ON_ERROR_STOP=1','-c',
+  execFileSync('docker',['compose','exec','-T','database','psql','-U','conecta','-d',database,'-v','ON_ERROR_STOP=1','-c',
     "UPDATE accounts SET plan='PREMIUM' WHERE username='"+alpha.username+"'"],{cwd:root})
   await alpha.page.getByRole('button',{name:'Minha assinatura',exact:true}).click()
   await alpha.page.getByRole('button',{name:'Atualizar status'}).click()
@@ -103,13 +107,42 @@ async function extended(alpha, beta) {
   await alpha.page.getByRole('button',{name:'Enviar mensagem'}).click()
   await beta.page.getByText(temporary,{exact:true}).waitFor()
   await beta.page.getByText(temporary,{exact:true}).waitFor({state:'hidden',timeout:15000})
-  const tablet=await alpha.page.context().newPage({viewport:{width:768,height:1024}})
-  await tablet.setViewportSize({width:768,height:1024})
+  const tabletContext=await alpha.page.context().browser().newContext({
+    viewport:{width:768,height:1024},
+    storageState:await alpha.page.context().storageState(),
+  })
+  const tablet=await tabletContext.newPage()
   await tablet.goto(origin)
   await tablet.getByRole('button',{name:'Conversas',exact:true}).waitFor()
   assert.ok(await tablet.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
-  await tablet.close()
+  await tabletContext.close()
   console.log('OK: anexos cifrados, limites Basic/Premium, convite vinculado, temporizador e viewport tablet.')
+  if (process.env.CONECTA_E2E_OWNER === '1') await ownerAndCommunity(alpha,beta)
+}
+
+async function ownerAndCommunity(alpha,beta) {
+  const denied=await beta.page.request.get(origin+'/api/owner')
+  assert.equal(denied.status(),403)
+  execFileSync('docker',['compose','exec','-T','database','psql','-U','conecta','-d',database,'-v','ON_ERROR_STOP=1','-c',
+    "INSERT INTO platform_owner (id,username) VALUES (1,'"+alpha.username+"')"],{cwd:root})
+  await alpha.page.getByRole('button',{name:'Minha assinatura',exact:true}).click()
+  await alpha.page.getByRole('button',{name:'Atualizar status'}).click()
+  await alpha.page.getByRole('button',{name:'Administração',exact:true}).click()
+  await alpha.page.getByRole('heading',{name:'Painel do proprietário',exact:true}).waitFor()
+  await alpha.page.getByText('Comunidade principal',{exact:true}).click()
+  await alpha.page.getByLabel('Código do autenticador da comunidade').fill(totp(alpha.secret))
+  await alpha.page.getByRole('button',{name:'Abrir comunidade',exact:true}).click()
+  await alpha.page.getByText('Comunidade disponível para assinantes.',{exact:true}).waitFor()
+  for (const attendee of [alpha,beta]) {
+    if (attendee===alpha) await attendee.page.getByRole('button',{name:'Conversas',exact:true}).click()
+    await attendee.page.getByRole('button',{name:'Comunidade',exact:true}).click()
+    await attendee.page.getByRole('heading',{name:'Comunidade Conecta BR',exact:true}).waitFor()
+  }
+  const text='mensagem comunitária '+prefix
+  await alpha.page.getByRole('textbox',{name:'Mensagem'}).fill(text)
+  await alpha.page.getByRole('button',{name:'Enviar mensagem'}).click()
+  await beta.page.getByText(text,{exact:true}).waitFor()
+  console.log('OK: painel do proprietário, rejeição de conta comum e conversa cifrada na comunidade.')
 }
 
 async function main() {
