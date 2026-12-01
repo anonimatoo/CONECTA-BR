@@ -1,0 +1,7 @@
+.git
+.env
+infra/local/
+**/node_modules/
+**/dist/
+**/__pycache__/
+**/.pytest_cache/

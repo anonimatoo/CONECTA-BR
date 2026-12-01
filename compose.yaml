@@ -1,0 +1,40 @@
+services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Execute scripts/setup.py}
+      POSTGRES_USER: conecta
+      POSTGRES_DB: conecta
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conecta -d conecta"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+  matrix:
+    image: matrixdotorg/synapse:v1.147.1
+    entrypoint: ["/bin/sh", "-ec", "chown \"$$UID:$$GID\" /data && exec /start.py"]
+    environment:
+      SYNAPSE_CONFIG_PATH: /config/homeserver.yaml
+      UID: ${SYNAPSE_UID:-991}
+      GID: ${SYNAPSE_GID:-991}
+    volumes:
+      - matrix:/data
+      - ./infra/local:/config:ro
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://conecta:${POSTGRES_PASSWORD}@database/conecta
+      MATRIX_INTERNAL_URL: http://matrix:8008
+    depends_on:
+      database:
+        condition: service_healthy
+      matrix:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+volumes:
+  database:
+  matrix:
