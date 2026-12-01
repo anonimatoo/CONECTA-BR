@@ -1,7 +1,7 @@
 """Esquema inicial Conecta BR
 
 Revision ID: 0001
-Revises: 
+Revises: nenhuma
 Create Date: 2026-12-01 19:10:38.720260
 
 """

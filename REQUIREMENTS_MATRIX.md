@@ -50,7 +50,7 @@ Referência ao número da seção do prompt mestre. O status de cada linha se ap
 | 37–39 | Esquema e configuração | Parcialmente implementada | Tabelas relacionais, volumes e .env.example. Revisão inicial Alembic e compatibilidade com o esquema legado |
 | 40 | Windows 11, instalação, operação, diagnóstico, backup e recuperação | Implementada e não testada | Scripts PowerShell presentes. Windows e restauração não executados |
 | 40–41 | Build em etapas, Compose e TLS | Parcialmente implementada | O runtime pré-compilado iniciou e serviu HTML. TLS depende de domínio e validação |
-| 40–41 | Build integral em uma execução Docker neste ambiente | Bloqueada por infraestrutura | Driver VFS esgotou o espaço durante o build |
+| 40–41 | Build integral no ambiente Cloud com VFS | Bloqueada por infraestrutura | Driver VFS esgotou o espaço local. A compilação integral passou no runner do GitHub Actions |
 | 40 | Exportar e restaurar banco PostgreSQL | Implementada e testada | Dump e restauração confirmados em banco novo no Linux. PowerShell e Synapse pendentes |
 | 41 | Segredos, sessão, políticas HTTP, proxy privado e observabilidade | Parcialmente implementada | Controles básicos testados. Auditoria externa, migração de chave e hardening pendentes |
 | 42 | Exportação, exclusão, retenção legal e termos públicos | Pendente | Retenção técnica de anexos separada dos registros financeiros |

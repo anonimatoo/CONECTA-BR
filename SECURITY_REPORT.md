@@ -21,3 +21,9 @@
 ## Infraestrutura
 
 O volume de trabalho tinha 7,9 GB totais e cerca de 1,6 GB livres no início da etapa. PostgreSQL e Synapse juntos ocupavam aproximadamente 635 MB em imagens. Havia cerca de 198 MB de dependências Node locais, 158 MB do ambiente virtual Python, 6,8 MB de frontend compilado e 12 MB de cache npm. O driver VFS cria cópias por camada. O contexto amplo de uma tentativa transferiu 164 MB e contribuiu para o pico de disco. O Dockerfile agora usa estágio Node com sistema de arquivos temporário de build e a lista de exclusão filtra explicitamente dependências, segredos e caches. A imagem Python pré-compilada mediu cerca de 176 MB. Foram limpos somente dependências Node regeneráveis, caches e imagens descartáveis geradas nesta tarefa. Bancos, volumes e código foram preservados.
+
+## Auditoria da integração ao GitHub
+
+A primeira auditoria no CI apontou avisos em cryptography 46.0.3 e Starlette 0.50.0. A atualização para cryptography 50.0.2 e FastAPI 0.165.0 resolveu esses avisos na nova execução local do pip-audit. O Gitleaks verificou todo o histórico a publicar. A única ocorrência inicial era a atribuição vazia da chave Matrix no `.env.example`, revisada e excluída pelo fingerprint exato daquele commit.
+
+A auditoria de dependências e a varredura de segredos cobrem o escopo das bases de vulnerabilidades e assinaturas consultadas. A avaliação de configuração em produção e o inventário de vulnerabilidades das imagens de infraestrutura permanecem pendentes.

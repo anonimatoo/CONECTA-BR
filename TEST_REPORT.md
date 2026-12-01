@@ -25,3 +25,11 @@ Linux Cloud, Python 3.12, Node 24, Chromium, PostgreSQL 17 e Synapse 1.147.1. Os
 | Rotatividade de chaves, fotos e miniaturas, cotas sob concorrência, papéis, auditoria de carga | Sem cobertura E2E integral |
 
 Nenhuma aprovação comercial foi atribuída a um cenário pendente. O aviso de depreciação do transporte de testes Starlette e os avisos de build Vite foram observados.
+
+## Integração ao GitHub
+
+- Sete testes da API repetidos com FastAPI 0.165.0, Starlette 1.10.0 e cryptography 50.0.2. A nova auditoria de dependências Python reportou zero vulnerabilidades conhecidas no índice consultado.
+- A suíte E2E local foi repetida com Chromium, PostgreSQL e Synapse. Passaram conversas, anexos, cotas de grupo, convites, proprietário, comunidade, temporizador e viewport de tablet.
+- A revisão Alembic `0001` passou em PostgreSQL vazio e em uma cópia descartável do esquema legado. `alembic check` confirmou ausência de divergências. Um esquema SQLite divergente foi recusado sem gravar a tabela de controle de versão.
+- Gitleaks 8.30.0 auditou o histórico antes do envio. Um falso positivo em uma variável vazia do exemplo foi revisado e registrado por fingerprint.
+- No CI inicial, o build Docker integral passou e a instalação do navegador falhou por incompatibilidade do Playwright com Ubuntu 26.04. O workflow foi fixado em Ubuntu 24.04. O acompanhamento das verificações está no [PR #1](https://github.com/anonimatoo/CONECTA-BR/pull/1/checks).
