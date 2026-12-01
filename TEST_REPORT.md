@@ -13,12 +13,13 @@ Linux Cloud, Python 3.12, Node 24, Chromium, PostgreSQL 17 e Synapse 1.147.1. Os
 | Proprietário, comunidade e temporizador | A API negou a conta comum. O proprietário autenticado abriu a comunidade e outro assinante recebeu texto cifrado. O texto temporizado desapareceu da interface no prazo |
 | Responsividade | Mensagens em desktop de 1280 px e celular de 430 px. Área autenticada sem rolagem horizontal no tablet de 768 px |
 | Anexos | Payload do arquivo enviado ao servidor diferente dos bytes originais. A outra conta recebeu e baixou uma cópia idêntica após a decifragem |
-| Docker integral em uma execução | Tentativas com imagens Bookworm e Alpine esgotaram o espaço em disco durante extração ou compilação no driver VFS |
+| Docker integral em uma execução | Tentativas com Bookworm e Alpine esgotaram o espaço em disco. A repetição após reduzir o contexto e usar montagens temporárias também falhou ao preparar o snapshot Node no driver VFS |
 | Build Docker com frontend pré-compilado | Imagem da aplicação de cerca de 176 MB gerada, configurada para executar com UID/GID 10001 |
 | Inicialização em container | A primeira imagem montada com frontend pré-compilado iniciou com PostgreSQL e Synapse, respondeu 200 em `/api/health` e serviu o HTML. A segunda imagem foi construída, mas a criação do container esgotou o espaço VFS |
 | Backup PostgreSQL | `pg_dump` e `pg_restore --exit-on-error` no Linux Cloud concluídos em banco novo, onde foram confirmadas 16 tabelas |
 | Importação de logo | Cópia original preservada byte a byte, PNGs medidos e ICO com quatro tamanhos conferido usando um arquivo de teste. Arte oficial indisponível |
 | Configuração local e produção | `docker compose config --quiet` aprovou os arquivos. A configuração TLS não foi executada em domínio real |
+| Dependências npm de produção | `npm audit --package-lock-only --omit=dev` reportou zero alertas no registro consultado |
 | Stripe sandbox, Stripe CLI e produção | Pendente de credenciais externas |
 | Windows 11, backup, restauração e atualização entre versões | Scripts entregues. Execução nessas condições pendente |
 | Rotatividade de chaves, fotos e miniaturas, cotas sob concorrência, papéis, auditoria de carga | Sem cobertura E2E integral |
