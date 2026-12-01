@@ -2,77 +2,61 @@
 
 Sua conversa. Sua privacidade. Suas regras.
 
-Esta versão de desenvolvimento reúne a área do assinante, autenticação TOTP, conversas individuais no Matrix e integração com Pix avulso. Consulte [PROGRESS.md](PROGRESS.md) para acompanhar a implementação e a validação em relação ao escopo do produto.
+Aplicação web em desenvolvimento para assinantes com chat Matrix cifrado, grupos privados, anexos cifrados e cobrança Pix. A [matriz de requisitos](REQUIREMENTS_MATRIX.md) identifica as lacunas da finalização comercial. Os [resultados de testes](TEST_REPORT.md) descrevem o ambiente verificado.
 
-## Instalação local
+## Iniciar localmente
 
-Pré-requisitos Linux/macOS. Python 3.12+, Docker e Compose v2. No Windows 11, use Python e Docker Desktop com WSL 2 e execute `./scripts/instalar-windows.ps1` no PowerShell. O script inicia os serviços usando as instalações existentes.
+Requisitos. Python 3.12, Docker e Compose v2. No Windows 11, Docker Desktop com WSL 2 e Python. Use o nome de projeto Compose já utilizado caso esteja atualizando uma instância existente.
 
 ```sh
-python3 scripts/setup.py
-docker compose up --build -d
-docker compose ps
-curl http://localhost:3000/api/health
+python3 scripts/setup.py && docker compose up --build -d
 ```
 
-Abra **http://localhost:3000**. Use sempre a origem que consta em `APP_ORIGIN`. Para instalar a PWA em um navegador compatível, acesse pela origem local ou via HTTPS e use a opção de instalação do navegador.
+Abra **http://localhost:3000**. A verificação HTTP está em **http://localhost:3000/api/health**. A PWA depende de navegador compatível e origem local ou HTTPS. O Postgres e o Synapse permanecem na rede interna do Compose.
 
-A API inicializa o esquema da aplicação no PostgreSQL. O Synapse é privado na rede do Compose e usa SQLite neste perfil. Os volumes persistentes são `database` e `matrix`. O serviço web é a única porta publicada no Compose principal, em loopback. Não publique a porta do Synapse.
+Em Windows 11, execute no PowerShell **`./scripts/install-windows.ps1`**. Os demais comandos são **`./scripts/start-windows.ps1`**, **`./scripts/stop-windows.ps1`**, **`./scripts/diagnose-windows.ps1`** e **`./scripts/update-windows.ps1 -DiretorioDeBackup C:/backups/conecta-antes`**.
 
-Em um ambiente com CA de rede corporativa, faça a build passando o certificado confiável como segredo do BuildKit. O certificado fica restrito ao passo de build.
+### Build em duas etapas
+
+A imagem tem um estágio Node para compilar a interface e um estágio Python que leva somente dependências de produção, código e artefatos estáticos. Em ambiente com armazenamento Docker limitado, compile o frontend no host e selecione o estágio pré-compilado.
 
 ```sh
-docker build --secret id=build_ca,src=/caminho/para/ca.pem -t conecta-br-app .
-docker compose up --no-build -d
+npm --prefix frontend ci && npm --prefix frontend run build && docker compose build --build-arg WEB_STAGE=prebuilt app && docker compose up --no-build -d
 ```
 
-O comando acima pressupõe que a pasta e o projeto Compose se chamem `conecta-br`.
-
-## Logotipo oficial
-
-A configuração inicial usa um ícone de escudo provisório. Para importar a imagem original do lobisomem, instale Pillow e execute:
+Se a rede exigir uma CA confiável, passe-a como segredo do BuildKit. Exemplo para a pasta e o projeto Compose com o nome `conecta-br`.
 
 ```sh
-python scripts/logotipo.py /caminho/para/logotipo.png
-docker compose up --build -d app
+docker build --build-arg WEB_STAGE=prebuilt --secret id=build_ca,src=/caminho/ca.pem -t conecta-br-app . && docker compose up --no-build -d
 ```
 
-O script guarda uma cópia original em `assets/` e gera WebP e ícones PNG em `frontend/public/`.
+### Proprietário, logo e Stripe
 
-## Stripe Pix
+1. Crie uma conta normal e valide seu autenticador.
+2. Execute `docker compose exec app python manage_owner.py seu_usuario`. O comando precisa de acesso operacional ao Docker e requer conta com TOTP confirmado.
+3. Entre em **Administração → Stripe Pix**. Siga [STRIPE_SETUP.md](STRIPE_SETUP.md) para a configuração e validação.
+4. Importe o logotipo oficial com `python scripts/logotipo.py /caminho/para/logo.png` após instalar Pillow. O original fica em `assets/`. O script gera WebP, ICO, PNG de 192 e 512 px e a variante maskable. Recompile para publicar a arte. A versão atual usa a identidade provisória enquanto o arquivo oficial está indisponível.
 
-1. Habilite Pix no painel Stripe da conta de teste elegível.
-2. Registre `https://SEU-DOMINIO/api/stripe/webhook` com os quatro eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` e `checkout.session.expired`. Para desenvolvimento local, encaminhe os eventos com o Stripe CLI.
-3. Configure `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` no `.env`. Defina `APP_ORIGIN` com o endereço exato do frontend. Recrie o container da aplicação para aplicar as alterações.
-4. Cadastre uma conta, configure o autenticador e inicie um Pix Basic em **Minha assinatura**. Complete o fluxo de teste na Stripe, verifique o evento entregue e atualize o status no Conecta BR.
+### Backup e execução remota
 
-O checkout usa preço em BRL, cobra por 30 dias e habilita acesso somente após um webhook assinado e conferido. Os preços oficiais de catálogo são R$ 29,90, R$ 59,90 e R$ 79,99. Esta versão inicia cobrança apenas para Basic, com os recursos disponíveis indicados na tela. O Pix Automático exige configuração própria de mandato e cobrança recorrente. As credenciais ficam em variáveis do servidor e o portal Stripe ainda está pendente.
+- Backup Windows. Execute `./scripts/backup.ps1 -Destino C:/backups/conecta-01` durante janela de manutenção. Guarde `.env` e `infra/local/` separadamente em armazenamento protegido.
+- Restauração Windows. Execute `./scripts/restore.ps1 -Origem C:/backups/conecta-01 -Projeto conecta-restore-01`. O script restaura em volumes de um projeto novo e não inicia o app. Confira segredos e validação antes de usar.
+- Compose com TLS. Configure DNS, `APP_ORIGIN=https://SEU_DOMINIO` e `CONECTA_DOMAIN`. Execute `docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d`. Esta é uma configuração de infraestrutura a ser validada no seu domínio. Consulte [SECURITY_REPORT.md](SECURITY_REPORT.md) antes de uma implantação.
+- Atualização. Faça backup, valide a versão e execute `docker compose up --build -d`. A PWA oferece ativação do novo service worker quando disponível. A verificação criptográfica de distribuições e o rollback automatizado seguem pendentes.
 
-Referências oficiais de implementação. [Stripe Pix](https://docs.stripe.com/payments/pix), [Checkout Sessions](https://docs.stripe.com/api/checkout/sessions/create), [Webhooks Stripe](https://docs.stripe.com/webhooks), [Synapse](https://element-hq.github.io/synapse/latest/usage/administration/admin_api/register_api.html), [Matrix Client-Server](https://spec.matrix.org/latest/client-server-api/), [Matrix JS SDK](https://matrix-org.github.io/matrix-js-sdk/), [TOTP RFC 6238](https://www.rfc-editor.org/rfc/rfc6238).
-
-## Operação
-
-- Atualização. Faça backup antes de alterar dependências ou configurações, revise as mudanças e execute `docker compose up --build -d`. A PWA oferece atualização quando há um service worker novo aguardando ativação.
-- Backup. Exporte PostgreSQL com `docker compose exec -T database pg_dump -U conecta -Fc conecta > conecta.dump`. Pare o serviço Matrix durante o backup consistente do volume `matrix`. Preserve também `.env` e o arquivo privado de configuração do Synapse em backup restrito. Teste a restauração em outra instância antes de trocar os dados ativos.
-- Segurança. Use HTTPS em qualquer hospedagem remota. Restrinja acesso aos volumes, ao Docker e às chaves. O servidor pode observar contas, horários e participantes. As chaves de mensagens residem no navegador e a perda do dispositivo pode deixar mensagens antigas indisponíveis. Auditoria independente, gestão de dispositivos e procedimentos operacionais de LGPD ainda estão pendentes.
-- Proprietário. Esta versão não tem cadastro de proprietário nem painel privilegiado. A configuração local fica com quem administra os arquivos e o Docker.
-
-## Testes
+### Testes
 
 ```sh
-cd backend
-python -m pip install -r requirements.txt
-python -m pytest -q
+cd backend && python -m pip install -r requirements-dev.txt && python -m pytest -q
 ```
 
 ```sh
-cd frontend
-npm ci
-npm run build
+cd frontend && npm ci && npm run build
 ```
 
-O diretório `backend/` contém API e testes, `frontend/` contém interface e PWA, `scripts/` contém instalação e importação de arte, e `.github/workflows/` contém a configuração de CI. O Compose reúne PostgreSQL 17 e Synapse 1.147.1. Veja as versões exatas do frontend em `frontend/package-lock.json` e as dependências diretas do backend em `backend/requirements.txt`.
+Para executar o E2E use uma instância descartável, Playwright e Chromium. Execute `CONECTA_E2E_DATABASE=descartavel CONECTA_E2E_EXTENDED=1 node scripts/e2e.cjs`. O script prepara assinaturas diretamente no banco de teste e exercita navegador e Matrix reais. `CONECTA_E2E_ORIGIN`, `PLAYWRIGHT_MODULE` e `CONECTA_CHROMIUM` aceitam origem e caminhos alternativos. Use `CONECTA_E2E_DATABASE_NAME` se a aplicação de teste apontar para um banco PostgreSQL dedicado. A opção `CONECTA_E2E_OWNER=1` também exercita o proprietário e requer uma base descartável sem proprietário definido.
 
-Bibliotecas centrais e licenças de projeto. React, Vite, FastAPI, SQLAlchemy, Stripe Python e PyOTP usam MIT. TypeScript e Matrix JS SDK usam Apache-2.0. Lucide usa ISC. Synapse usa AGPL-3.0 e PostgreSQL usa a PostgreSQL License. Consulte os avisos das distribuições para dependências transitivas.
-
-O teste de ponta a ponta em `scripts/e2e.cjs` requer Playwright e Chromium. Rode numa instância descartável do Compose. Ele cadastra duas contas, atribui acesso de teste diretamente no banco local e confirma convite e criptografia no navegador. Defina `CONECTA_E2E_DATABASE=descartavel` antes de executar `node scripts/e2e.cjs`. Use `PLAYWRIGHT_MODULE` para informar a localização de uma instalação externa de Playwright.
+- [Arquitetura](ARCHITECTURE.md)
+- [Progresso](PROGRESS.md)
+- [Histórico de alterações](CHANGELOG.md)
+- [Licenças de terceiros](THIRD_PARTY_LICENSES.md)

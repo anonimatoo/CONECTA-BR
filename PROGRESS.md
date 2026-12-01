@@ -1,31 +1,15 @@
 # Progresso do Conecta BR
 
-## Implementado
+## Integrado nesta etapa
 
-- Interface responsiva de autenticação e área do assinante, preferências de perfil e cor, ajuda, catálogo e histórico de cobranças.
-- Persistência de contas, sessões, cobrança e tentativas. Senhas com Argon2id, segredo TOTP cifrado, QR Code, bloqueio de reuso de código, proteção por origem e limitação de tentativas.
-- Conversas individuais privadas via Synapse e Matrix Rust Crypto no navegador. A API de mensagens exige conta com TOTP confirmado e assinatura válida, bloqueia envio de texto aberto e mantém o Synapse dentro da rede privada. Convites individuais para conversa são vinculados ao identificador Matrix do destinatário.
-- Checkout Stripe apenas Pix, por período avulso de 30 dias no Basic. Webhook assinado, validação de valor, ambiente e sessão. A confirmação repetida não estende novamente o acesso no teste local.
-- PWA com manifesto, ícones de escudo provisórios e aviso de atualização. Instalação com Docker Compose e script PowerShell, importação do logotipo e configuração de CI.
+- Grupos privados cifrados com limite por plano, convite vinculado à conta, TOTP, revogação de convite e remoção pelo proprietário. Comunidade cifrada com abertura pelo proprietário e acesso de assinantes.
+- Anexos no formato Matrix v2, miniaturas de imagens, redução local de JPEG, cota, cancelamento, repetição e retenção de 30 dias. Temporizador de ocultação de textos e revogação de outras sessões da aplicação.
+- Área do proprietário com total de contas, assinaturas, grupos e cobranças, listagem de usuários e central Stripe com credenciais separadas, confirmação TOTP, diagnóstico, catálogo, checkout de teste, estado de webhook e portal.
+- Docker com serviços separados, build de produção sem dependências de teste, alternativa de compilação em duas etapas, configuração TLS e scripts PowerShell.
+- Importador de arte preparado para WebP, ICO, ícones PWA e ícone maskable. A imagem oficial ainda não entrou na árvore de arquivos.
 
-## Pendente de configuração
+## Situação comercial
 
-- Pix na conta Stripe, segredo do endpoint e teste com uma transação oficial do sandbox. Nenhuma validação de sandbox ou produção foi realizada.
-- Arquivo original do logotipo para substituir os ícones provisórios.
-- Domínio, TLS e configurações operacionais para hospedagem pública.
+O desenvolvimento continua aberto. O [relatório de testes](TEST_REPORT.md) registra apenas execuções observadas. A [matriz de requisitos](REQUIREMENTS_MATRIX.md) detalha a cobertura e as lacunas. Os riscos de implantação constam no [relatório de segurança](SECURITY_REPORT.md).
 
-## Pendente de implementação
-
-- Verificação de e-mail, recuperação de senha e recuperação, rotação e revogação do segundo fator.
-- Administração do proprietário, gestão de preços e credenciais no painel, portal de cliente, produtos Stripe persistentes, Pix Automático, estornos e tratamento operacional de divergências de cobranças.
-- Comunidade, grupos privados, convites de grupo com reautenticação, Premium e Elite, anexos criptografados, expiração de mensagens, notificações, denúncias, moderação e suporte com chamados.
-- Interface de verificação e revogação de dispositivos, cross-signing, backup de chaves, recuperação criptografada, paginação de mensagens e gestão de retenção.
-- Migrações Alembic, fila persistente Valkey, exportação e exclusão de dados conforme LGPD, auditoria de segurança, testes de carga e matriz completa de aceitação.
-
-## Verificações
-
-- Quatro testes pytest aprovados. Usaram SQLite temporário para verificar cadastro, TOTP, reuso, logout, bloqueio de acesso, perfil persistido, proteção por origem e autenticação e replay do webhook com assinatura gerada localmente.
-- Build TypeScript/Vite e geração dos artefatos PWA aprovados.
-- A compilação da imagem completa no Cloud encontrou limite de disco do driver Docker VFS. O teste da aplicação usa a API e o frontend compilado no host com PostgreSQL e Synapse em containers.
-- Teste de ponta a ponta aprovado com Chromium, duas sessões separadas, PostgreSQL e Synapse. Cadastro, leitura do segredo de configuração, confirmação TOTP, convite, transmissão com payload Megolm e recebimento do texto descriptografado passaram. A API rejeitou o token Matrix usado com o cookie de outra sessão e bloqueou o envio em texto aberto. O teste preparou um período ativo no banco descartável.
-- `npm audit --omit=dev` retornou zero alertas para as dependências de produção do frontend na execução. O resultado não substitui auditoria de segurança da aplicação ou da infraestrutura.
+Pendências principais. Arquivo oficial do logo, validação com Stripe sandbox, Pix Automático conforme elegibilidade, verificação e recuperação de dispositivos, permissões e administração completas de grupos, tratamento de estornos e conciliação, administração completa, privacidade e LGPD, políticas de expurgo, migração versionada, instalação Windows e validação de restauração.
