@@ -53,7 +53,7 @@ def test_cross_origin_and_billing_availability(client):
     assert client.post("/api/login", headers={"origin":"https://example.org"}).status_code == 403
     enroll(client)
     assert client.get("/api/plans").json() == {"BASIC":2990,"PREMIUM":5990,"ELITE":7999}
-    assert client.post("/api/checkout", json={"plan":"ELITE","request_id":"01010101-0101-4101-8101-010101010101"}).status_code == 422
+    assert client.post("/api/checkout", json={"plan":"INVALIDO","request_id":"01010101-0101-4101-8101-010101010101"}).status_code == 422
     assert client.post("/api/checkout", json={"plan":"BASIC","request_id":"01010101-0101-4101-8101-010101010101"}).status_code == 503
     assert client.get("/api/billing").json() == []
 
@@ -66,7 +66,9 @@ def test_profile_persists(client):
         assert client.get("/api/me").json()[key] == value
 
 
-def test_stripe_webhook_signature_pending_and_replay(client, monkeypatch):
+@pytest.mark.parametrize("instance_mode", ["test", "live"])
+def test_stripe_webhook_signature_pending_and_replay(client, monkeypatch, instance_mode):
+    monkeypatch.setenv("STRIPE_BILLING_MODE", instance_mode)
     monkeypatch.setattr(backend, "STRIPE_KEY", "sk_test_unit")
     monkeypatch.setattr(backend, "WEBHOOK_KEY", "whsec_unit")
     enroll(client)
@@ -91,6 +93,45 @@ def test_stripe_webhook_signature_pending_and_replay(client, monkeypatch):
     payload["data"]["object"].update(payment_status="paid", payment_intent="pi_test_unit")
     assert send().status_code == 200
     paid = client.get("/api/me").json()["paid_until"]
-    assert paid > backend.now()
+    assert paid > backend.now() if instance_mode == "test" else paid == 0
     assert send().status_code == 200
     assert client.get("/api/me").json()["paid_until"] == paid
+
+
+def test_owner_boundaries_and_gateway_secrecy(client, monkeypatch):
+    from stripe_admin import Gateway, Owner
+    enroll(client)
+    assert client.get("/api/owner").status_code == 403
+    assert client.get("/api/owner/stripe").status_code == 403
+    with Session(backend.engine) as db:
+        account = db.get(backend.Account, "teste")
+        secret = backend.unseal(account.otp)
+        db.add(Owner(id=1, username=account.username))
+        db.commit()
+    timestamp = (backend.now() // 30 + 1) * 30
+    monkeypatch.setattr(backend, "now", lambda: timestamp)
+    code = pyotp.TOTP(secret).at(timestamp)
+    key = "sk_test_" + "a" * 30
+    webhook = "whsec_" + "b" * 30
+    response = client.put("/api/owner/stripe/test", json={"secret_key": key, "webhook_secret": webhook, "code": code})
+    assert response.status_code == 200
+    result = client.get("/api/owner/stripe")
+    assert key not in result.text and webhook not in result.text
+    assert result.json()["modes"][0]["configured"] is True
+    with Session(backend.engine) as db:
+        stored = db.get(Gateway, "test")
+        assert stored.key != key and backend.unseal(stored.key) == key
+        assert stored.webhook != webhook and backend.unseal(stored.webhook) == webhook
+    assert client.put("/api/owner/stripe/test", json={"secret_key": key, "webhook_secret": webhook, "code": code}).status_code == 409
+
+
+def test_basic_cannot_create_group_through_api(client):
+    enroll(client)
+    with Session(backend.engine) as db:
+        account = db.get(backend.Account, "teste")
+        account.plan = "BASIC"
+        account.paid_until = backend.now() + 3600
+        db.commit()
+    test = client.post("/api/groups", json={"name":"Não permitido"})
+    assert test.status_code == 403
+    assert client.get("/api/groups").json() == {"owned": [], "invitations": []}

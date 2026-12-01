@@ -15,5 +15,5 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return data as T
 }
 
-export type Account = {username: string; name: string; plan: string; active: boolean; paid_until: number; theme: string}
+export type Account = {username: string; name: string; plan: string; active: boolean; paid_until: number; theme: string; owner: boolean}
 export const message = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível concluir a operação.'

@@ -45,7 +45,71 @@ async function create(browser, suffix) {
   await page.getByText('Ativa',{exact:true}).waitFor()
   await page.getByRole('button',{name:'Conversas',exact:true}).click()
   await page.getByText('Suas conversas e convites aparecerão aqui.').waitFor()
-  return {page, username}
+  return {page, username, secret}
+}
+
+async function extended(alpha, beta) {
+  const data = Buffer.from('conteúdo de teste cifrado no navegador')
+  const uploading = alpha.page.waitForRequest(request=>request.url().includes('/api/attachments/')&&request.method()==='PUT')
+  await alpha.page.locator('input[type=file]').setInputFiles({name:'teste-conecta.txt',mimeType:'text/plain',buffer:data})
+  const sent = await uploading
+  assert.ok(!sent.postDataBuffer().equals(data))
+  await beta.page.getByRole('button',{name:'Baixar anexo'}).waitFor()
+  const getting = beta.page.waitForEvent('download')
+  await beta.page.getByRole('button',{name:'Baixar anexo'}).click()
+  const chunks = []
+  for await (const chunk of await (await getting).createReadStream()) chunks.push(chunk)
+  assert.deepEqual(Buffer.concat(chunks), data)
+
+  const directDenied = await alpha.page.request.post(origin+'/api/groups',{headers:{origin},data:{name:'Limite Basic'}})
+  assert.equal(directDenied.status(),403)
+  execFileSync('docker',['compose','exec','-T','database','psql','-U','conecta','-d','conecta','-v','ON_ERROR_STOP=1','-c',
+    "UPDATE accounts SET plan='PREMIUM' WHERE username='"+alpha.username+"'"],{cwd:root})
+  await alpha.page.getByRole('button',{name:'Minha assinatura',exact:true}).click()
+  await alpha.page.getByRole('button',{name:'Atualizar status'}).click()
+  await alpha.page.getByRole('heading',{name:'Conecta PREMIUM'}).waitFor()
+  await alpha.page.getByRole('button',{name:'Conversas',exact:true}).click()
+  await alpha.page.getByRole('button',{name:'Grupos privados',exact:true}).click()
+  await alpha.page.getByLabel('Nome do grupo').fill('Grupo de teste')
+  await alpha.page.getByLabel('Descrição').fill('Convites vinculados à conta')
+  await alpha.page.getByRole('button',{name:'Criar grupo',exact:true}).click()
+  await alpha.page.getByRole('button',{name:'Participantes',exact:true}).click()
+  const overflow = await alpha.page.request.post(origin+'/api/groups',{headers:{origin},data:{name:'Segundo grupo'}})
+  assert.equal(overflow.status(),403)
+  await alpha.page.getByLabel('Usuário convidado').fill(beta.username)
+  await alpha.page.getByRole('button',{name:'Gerar convite'}).click()
+  const invitation = await alpha.page.locator('.secret-output').innerText()
+  const stolen = await alpha.page.request.post(origin+'/api/groups/accept',{headers:{origin},data:{invitation,code:totp(alpha.secret)}})
+  assert.equal(stolen.status(),404)
+  await beta.page.getByRole('button',{name:'Grupos privados',exact:true}).click()
+  await beta.page.getByLabel('Código de convite').fill(invitation)
+  await beta.page.getByLabel('Código do autenticador').fill(totp(beta.secret))
+  await beta.page.getByRole('button',{name:'Entrar com convite'}).click()
+  const error=beta.page.getByText('Aguarde o próximo código do seu autenticador.',{exact:true})
+  const state=await Promise.race([error.waitFor({timeout:10000}).then(()=>'retry'),beta.page.getByText('Preparando conversa',{exact:true}).waitFor({timeout:10000}).then(()=>'ok'),beta.page.getByRole('heading',{name:'Grupo de teste',exact:true}).waitFor({timeout:10000}).then(()=>'ok')])
+  if (state==='retry') {
+    await new Promise(resolve=>setTimeout(resolve,31000-(Date.now()%30000)))
+    await beta.page.getByLabel('Código do autenticador').fill(totp(beta.secret))
+    await beta.page.getByRole('button',{name:'Entrar com convite'}).click()
+  }
+  await beta.page.getByRole('heading',{name:'Grupo de teste',exact:true}).waitFor()
+  const replay = await beta.page.request.post(origin+'/api/groups/accept',{headers:{origin},data:{invitation,code:totp(beta.secret)}})
+  assert.equal(replay.status(),404)
+  await alpha.page.getByRole('button',{name:'Abrir',exact:true}).click()
+  await alpha.page.getByRole('heading',{name:'Grupo de teste',exact:true}).waitFor()
+  const temporary='texto temporário '+prefix
+  await alpha.page.getByLabel('Ocultar mensagem após').selectOption('10')
+  await alpha.page.getByRole('textbox',{name:'Mensagem'}).fill(temporary)
+  await alpha.page.getByRole('button',{name:'Enviar mensagem'}).click()
+  await beta.page.getByText(temporary,{exact:true}).waitFor()
+  await beta.page.getByText(temporary,{exact:true}).waitFor({state:'hidden',timeout:15000})
+  const tablet=await alpha.page.context().newPage({viewport:{width:768,height:1024}})
+  await tablet.setViewportSize({width:768,height:1024})
+  await tablet.goto(origin)
+  await tablet.getByRole('button',{name:'Conversas',exact:true}).waitFor()
+  assert.ok(await tablet.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+  await tablet.close()
+  console.log('OK: anexos cifrados, limites Basic/Premium, convite vinculado, temporizador e viewport tablet.')
 }
 
 async function main() {
@@ -79,6 +143,7 @@ async function main() {
     })
     assert.equal(plaintext.status(),403)
     await beta.page.getByText(phrase,{exact:true}).waitFor()
+    if (process.env.CONECTA_E2E_EXTENDED === '1') await extended(alpha, beta)
     console.log('OK: cadastro, TOTP, PostgreSQL, dois navegadores, convite, transmissão Megolm, leitura no destinatário e bloqueio de sessão cruzada e texto aberto.')
   } finally {await browser.close()}
 }

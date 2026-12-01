@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -6,7 +7,7 @@ import os
 import re
 import secrets
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from uuid import UUID
 
 import httpx
@@ -19,7 +20,7 @@ from cryptography.fernet import Fernet
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
-from sqlalchemy import ForeignKey, String, create_engine, select, update
+from sqlalchemy import ForeignKey, String, create_engine, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -113,7 +114,21 @@ def unseal(value: str):
 async def lifespan(_):
     vault()
     Base.metadata.create_all(engine)
-    yield
+    async def retain():
+        while True:
+            await asyncio.sleep(3600)
+            try:
+                await asyncio.to_thread(purge_expired_attachments)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("Falha na limpeza periódica de anexos")
+    retention = asyncio.create_task(retain())
+    try:
+        yield
+    finally:
+        retention.cancel()
+        with suppress(asyncio.CancelledError):
+            await retention
 
 
 app = FastAPI(title="Conecta BR", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -121,7 +136,7 @@ app = FastAPI(title="Conecta BR", docs_url=None, redoc_url=None, openapi_url=Non
 
 @app.middleware("http")
 async def security(request: Request, call_next):
-    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path != "/api/stripe/webhook":
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path not in ("/api/stripe/webhook", "/api/stripe/webhook/test", "/api/stripe/webhook/live"):
         if request.headers.get("origin") != ORIGIN:
             return Response(status_code=403)
     response = await call_next(request)
@@ -132,7 +147,7 @@ async def security(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; "
         "img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; "
-        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        "media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
     )
     if request.url.path.startswith(("/api/", "/_matrix/")):
         response.headers["Cache-Control"] = "no-store"
@@ -257,16 +272,20 @@ def enroll(login: LoginSession = Depends(session), db: Session = Depends(databas
 def verify_otp(body: Code, login: LoginSession = Depends(session), db: Session = Depends(database)):
     rate_limit(db, "otp:" + login.username, 8, 300)
     account = db.get(Account, login.username)
+    consume_otp(body.code, account, db)
+    login.verified = True
+    db.commit()
+    return {"ok": True}
+
+
+def consume_otp(code, account, db):
     counter = now() // 30
-    if not pyotp.TOTP(unseal(account.otp)).verify(body.code, for_time=counter * 30):
+    if not pyotp.TOTP(unseal(account.otp)).verify(code, for_time=counter * 30):
         raise HTTPException(401, "Código inválido ou expirado.")
     changed = db.execute(update(Account).where(Account.username == account.username, Account.otp_counter < counter)
                          .values(otp_counter=counter, otp_ready=True)).rowcount
     if changed != 1:
         raise HTTPException(409, "Aguarde o próximo código do seu autenticador.")
-    login.verified = True
-    db.commit()
-    return {"ok": True}
 
 
 @app.post("/api/logout")
@@ -284,11 +303,29 @@ async def logout(response: Response, login: LoginSession = Depends(session), db:
     return {"ok": True}
 
 
+@app.get("/api/sessions")
+def list_sessions(account: Account = Depends(verified), db: Session = Depends(database)):
+    count = db.scalar(select(func.count()).select_from(LoginSession).where(
+        LoginSession.username == account.username, LoginSession.expires > now(), LoginSession.verified.is_(True)))
+    return {"active": count}
+
+
+@app.post("/api/sessions/revoke-others")
+def revoke_sessions(body: Code, account: Account = Depends(verified), login: LoginSession = Depends(session),
+                    db: Session = Depends(database)):
+    rate_limit(db, "revoke-sessions:" + account.username, 8, 300)
+    consume_otp(body.code, account, db)
+    revoked = db.execute(delete(LoginSession).where(
+        LoginSession.username == account.username, LoginSession.digest != login.digest)).rowcount
+    db.commit()
+    return {"revoked": revoked}
+
+
 @app.get("/api/me")
-def me(account: Account = Depends(verified)):
+def me(account: Account = Depends(verified), db: Session = Depends(database)):
     return {"username": account.username, "name": account.name, "plan": account.plan,
             "paid_until": account.paid_until, "active": account.paid_until > now(),
-            "theme": account.theme}
+            "theme": account.theme, "owner": is_owner(db, account)}
 
 
 class Profile(BaseModel):
@@ -323,10 +360,12 @@ def billing(account: Account = Depends(verified), db: Session = Depends(database
 
 @app.post("/api/checkout")
 def checkout(body: Checkout, account: Account = Depends(verified), db: Session = Depends(database)):
-    if body.plan != "BASIC":
+    if body.plan not in plans:
         raise HTTPException(422, "Plano inválido.")
-    if not STRIPE_KEY or not WEBHOOK_KEY:
-        raise HTTPException(503, "O Pix ainda não foi configurado nesta instância.")
+    stripe_key, webhook_key, mode = stripe_credentials(db)
+    actual_mode = "live" if stripe_key.startswith(("sk_live_", "rk_live_")) else "test"
+    if not stripe_key or not webhook_key or not billing_mode_permits(actual_mode):
+        raise HTTPException(503, "O Pix ainda não foi configurado para o ambiente desta instância.")
     rate_limit(db, "checkout:" + account.username, 8, 600)
     charge_id = digest(f"{account.username}:{body.request_id}")
     charge = db.get(Charge, charge_id)
@@ -334,6 +373,8 @@ def checkout(body: Checkout, account: Account = Depends(verified), db: Session =
         charge = Charge(id=charge_id, username=account.username, plan=body.plan,
                         amount=plans[body.plan], created=now())
         db.add(charge)
+        if mode:
+            db.add(StripeOrder(charge=charge_id, mode=mode))
         try:
             db.commit()
         except IntegrityError:
@@ -341,15 +382,23 @@ def checkout(body: Checkout, account: Account = Depends(verified), db: Session =
             charge = db.get(Charge, charge_id)
             if charge is None:
                 raise
+    order = db.get(StripeOrder, charge.id)
+    if (order.mode if order else None) != mode or charge.plan != body.plan:
+        raise HTTPException(409, "Inicie uma nova tentativa de checkout.")
     if charge.url:
         return {"url": charge.url}
     try:
-        result = stripe.StripeClient(STRIPE_KEY).v1.checkout.sessions.create({
-            "mode": "payment", "payment_method_types": ["pix"], "customer_email": account.email,
+        stripe_client = stripe.StripeClient(stripe_key)
+        price = db.get(StripePrice, f"{mode}:{charge.plan}") if mode else None
+        item = ({"price": price.price, "quantity": 1} if price and price.cents == charge.amount else
+                {"price_data": {"currency": "brl", "unit_amount": charge.amount,
+                                "product_data": {"name": "Conecta " + body.plan + " · 30 dias"}}, "quantity": 1})
+        buyer = {"customer": customer_for(db, stripe_client, mode, account)} if mode else {"customer_email": account.email}
+        result = stripe_client.v1.checkout.sessions.create({
+            "mode": "payment", "payment_method_types": ["pix"], **buyer,
             "success_url": ORIGIN + "/?pagamento=retorno", "cancel_url": ORIGIN + "/?pagamento=cancelado",
             "metadata": {"charge_id": charge.id}, "payment_intent_data": {"metadata": {"charge_id": charge.id}},
-            "line_items": [{"price_data": {"currency": "brl", "unit_amount": charge.amount,
-                "product_data": {"name": "Conecta " + body.plan + " · 30 dias"}}, "quantity": 1}],
+            "line_items": [item],
         }, options={"idempotency_key": charge.id})
     except stripe.StripeError:
         raise HTTPException(502, "A Stripe não conseguiu iniciar o Pix. Você pode tentar novamente.")
@@ -362,17 +411,28 @@ def checkout(body: Checkout, account: Account = Depends(verified), db: Session =
 
 
 @app.post("/api/stripe/webhook")
-async def stripe_webhook(request: Request, db: Session = Depends(database)):
-    if not STRIPE_KEY or not WEBHOOK_KEY:
+@app.post("/api/stripe/webhook/{mode}")
+async def stripe_webhook(request: Request, db: Session = Depends(database), mode: str | None = None):
+    if mode and mode not in ("test", "live"):
+        raise HTTPException(404)
+    stripe_key, webhook_key, _ = stripe_credentials(db, mode) if mode else (STRIPE_KEY, WEBHOOK_KEY, None)
+    if not stripe_key or not webhook_key:
         raise HTTPException(503)
     try:
-        event = stripe.Webhook.construct_event(await request.body(), request.headers.get("stripe-signature", ""), WEBHOOK_KEY)
+        event = stripe.Webhook.construct_event(await request.body(), request.headers.get("stripe-signature", ""), webhook_key)
     except (ValueError, stripe.SignatureVerificationError):
         raise HTTPException(400, "Assinatura inválida.")
-    if bool(event.livemode) != STRIPE_KEY.startswith(("sk_live_", "rk_live_")):
+    if bool(event.livemode) != stripe_key.startswith(("sk_live_", "rk_live_")):
         raise HTTPException(400, "Ambiente Stripe incompatível.")
     supported = {"checkout.session.completed", "checkout.session.async_payment_succeeded",
                  "checkout.session.async_payment_failed", "checkout.session.expired"}
+    if mode:
+        seen = db.get(StripeWebhookStatus, mode)
+        if seen:
+            seen.seen = now()
+        else:
+            db.add(StripeWebhookStatus(mode=mode, seen=now()))
+        db.commit()
     if event.type not in supported:
         return {"ok": True}
     obj = event.data.object
@@ -382,6 +442,9 @@ async def stripe_webhook(request: Request, db: Session = Depends(database)):
     charge = db.get(Charge, charge_id, with_for_update=True)
     if charge is None:
         return {"ok": True}
+    order = db.get(StripeOrder, charge.id)
+    if (order.mode if order else None) != mode:
+        raise HTTPException(400, "Ambiente da cobrança incompatível.")
     if not charge.session_id:
         raise HTTPException(503, "A cobrança ainda está sendo registrada.")
     if (obj.id != charge.session_id or obj.get("currency") != "brl"
@@ -391,9 +454,10 @@ async def stripe_webhook(request: Request, db: Session = Depends(database)):
         return {"ok": True}
     if obj.get("payment_status") == "paid" and event.type in (
             "checkout.session.completed", "checkout.session.async_payment_succeeded"):
-        account = db.get(Account, charge.username, with_for_update=True)
-        account.paid_until = max(account.paid_until, now()) + 30 * 86400
-        account.plan = charge.plan
+        if billing_mode_permits("live" if event.livemode else "test"):
+            account = db.get(Account, charge.username, with_for_update=True)
+            account.paid_until = max(account.paid_until, now()) + 30 * 86400
+            account.plan = charge.plan
         charge.status = "pago"
         charge.payment_intent = obj.get("payment_intent")
     elif event.type in ("checkout.session.expired", "checkout.session.async_payment_failed"):
@@ -519,6 +583,9 @@ async def matrix_proxy(path: str, request: Request, login: LoginSession = Depend
                 raise HTTPException(403, "Contato indisponível.")
         except (AttributeError, TypeError, ValueError, KeyError):
             raise HTTPException(400, "Configuração de conversa inválida.")
+    join_route = re.fullmatch(r"(?:join/([^/]+)|rooms/([^/]+)/join)", route)
+    if request.method == "POST" and join_route and db.get(Group, join_route[1] or join_route[2]):
+        raise HTTPException(403, "Use o código de convite e o autenticador.")
     forwarded = {key: value for key, value in request.query_params.items() if key != "access_token"}
     if route == "sync":
         forwarded["set_presence"] = "offline"
@@ -533,6 +600,25 @@ async def matrix_proxy(path: str, request: Request, login: LoginSession = Depend
         except httpx.HTTPError:
             raise HTTPException(502, "Matrix indisponível.")
     return Response(upstream.content, status_code=upstream.status_code, media_type="application/json")
+
+
+from groups import Group, community_router, router as group_router
+
+app.include_router(group_router)
+app.include_router(community_router)
+
+from stripe_admin import (StripeOrder, StripePrice, StripeWebhookStatus, billing_mode_permits, customer_for, is_owner,
+                          router as owner_router, stripe_credentials, subscriber)
+app.include_router(owner_router)
+app.include_router(subscriber)
+
+from attachments import purge, router as attachment_router
+app.include_router(attachment_router)
+
+
+def purge_expired_attachments():
+    with Session(engine) as db:
+        purge(db)
 
 
 static_path = os.environ.get("STATIC_PATH", "")

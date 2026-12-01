@@ -1,0 +1,28 @@
+# docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+services:
+  app:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      STRIPE_BILLING_MODE: ${STRIPE_BILLING_MODE:-live}
+  database:
+    restart: unless-stopped
+  matrix:
+    restart: unless-stopped
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      CONECTA_DOMAIN: ${CONECTA_DOMAIN:?Defina o domínio público}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+volumes:
+  caddy_data:
+  caddy_config:

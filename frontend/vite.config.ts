@@ -12,7 +12,10 @@ export default defineConfig({
       display: 'standalone', theme_color: '#101010', background_color: '#050505',
       icons: [
         {src: '/icon-192.png', sizes: '192x192', type: 'image/png'},
-        {src: '/icon-512.png', sizes: '512x512', type: 'image/png'}
+        {src: '/icon-512.png', sizes: '512x512', type: 'image/png'},
+        ...(existsSync(new URL('./public/icon-maskable.png', import.meta.url)) ? [
+          {src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' as const}
+        ] : [])
       ]
     }
   })],
